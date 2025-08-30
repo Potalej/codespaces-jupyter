@@ -71,6 +71,7 @@ def infos_simulacao (pasta, chunksize=100)->dict:
         for a, e_tot in enumerate(e_tots):
           if e_tot >= 0: positivos += 1
           else: indices.append(a)
+        indices_fortran = [a+1 for a in indices]
         informacoes['escapes'].append(positivos/N)
 
         # Centro de massas
@@ -79,13 +80,13 @@ def infos_simulacao (pasta, chunksize=100)->dict:
         # p_total = np.zeros(3)
         # for p in ps[i]: p_total += p
         # informacoes['p_total'].append(np.linalg.norm(p_total))
-        rcm_centro = mecanica.centro_massas(massas, np.array(qs[i]), indices)
+        rcm_centro = mecanica.centro_massas(massas, np.array(qs[i]), indices_fortran)
         informacoes['centro_massas_minicentro'].append(np.linalg.norm(rcm_centro))
 
         # Com os que nao forem possiveis escapes, vamos considerar que sao o centro
         f_prod_qs = mecanica.virial_potencial_amortecido_separado(G,massas,qs[i],amortecedor)
         # momine_sep = mecanica.momento_inercia_separado(massas, qs[i])
-        momine_central = mecanica.momento_inercia_indices(massas, qs[i], indices)
+        momine_central = mecanica.momento_inercia_indices(massas, qs[i], indices_fortran)
         virial_central = 0.0
         for a in indices:
           virial_central += (ps[i][a] @ ps[i][a])/massas[a] + f_prod_qs[a]
@@ -146,7 +147,7 @@ def infos_simulacao (pasta, chunksize=100)->dict:
 
         # Complexidade
         I = mecanica.momento_inercia(massas, qs[i])
-        informacoes['complexidade'].append(-V*I)
+        informacoes['complexidade'].append(-V*np.sqrt(I))
 
     informacoes['cinetica'] = np.array(informacoes['cinetica'])
     informacoes['f_prod_q'] = np.array(informacoes['f_prod_q'])
@@ -201,7 +202,9 @@ def ler_json (arquivo:str):
 def ler_pastas_diretorio (diretorio:str)->dict:
     arquivos = dict()
     if diretorio[-1] != '/': diretorio = diretorio + '/'
-    for pasta in os.listdir(diretorio):
+    pastas = os.listdir(diretorio)
+    pastas.sort()
+    for pasta in pastas:
         json_obj = ler_json(diretorio + pasta + '/vi.json')
         epsilon = json_obj['integracao']['amortecedor']
         if float(epsilon) == 0:
@@ -232,12 +235,13 @@ def ler_pastas_diretorio (diretorio:str)->dict:
           }
     return arquivos
 
-def fazer_figura (arquivos:dict, chave:str, titulo:str, figsize:tuple=(8,3), lim_x=0, suavizar=False, y_referencia=[], plotar=True):
+def fazer_figura (arquivos:dict, chave:str, titulo:str, figsize:tuple=(8,3), min_x=0, lim_x=0, suavizar=False, y_referencia=[], plotar=True, absolute=False, scatter=False, scatter_size=0.5):
   plt.figure(figsize=figsize)
   plt.title(titulo)
   for epsilon in arquivos:
     infos = arquivos[epsilon]['infos']
     info = np.array(infos[chave])
+    if absolute: info = np.abs(info)
     eixo_x = eixo_x_intervalo(infos['intervalo'])
 
     if lim_x == 0:
@@ -247,6 +251,10 @@ def fazer_figura (arquivos:dict, chave:str, titulo:str, figsize:tuple=(8,3), lim
       eixo_x_plot = eixo_x[eixo_x <= lim_x]
       eixo_y_plot = info[eixo_x <= lim_x]
 
+    if min_x != 0:
+      eixo_x_plot = eixo_x_plot[eixo_x >= min_x]
+      eixo_y_plot = eixo_y_plot[eixo_x >= min_x]
+
     if suavizar:
       eixo_y = np.zeros(len(eixo_y_plot))
       eixo_y[0] = eixo_y_plot[0]
@@ -254,7 +262,10 @@ def fazer_figura (arquivos:dict, chave:str, titulo:str, figsize:tuple=(8,3), lim
         eixo_y[i] = (i*eixo_y[i-1] + eixo_y_plot[i])/(i+1)
       eixo_y_plot = eixo_y
 
-    plt.plot(eixo_x_plot, eixo_y_plot, label=epsilon)
+    if scatter:
+      plt.scatter(eixo_x_plot, eixo_y_plot, label=epsilon, s=scatter_size)
+    else:
+      plt.plot(eixo_x_plot, eixo_y_plot, label=epsilon)
 
   if len(y_referencia) > 0:
     for y_ref in y_referencia:
